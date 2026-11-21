@@ -9,6 +9,14 @@
 -- when the CLI runs it), so their rows are listed and opened by running this
 -- file as a script with the CLI, which can.
 --
+-- While the app shows a session of another host, the action's API calls go to
+-- that host and nothing in the action reaches this server. This machine's
+-- sessions are then read and created through the script as well.
+--
+-- When the app runs the action, it lends the action its own connections to
+-- the other hosts (rex.servers() then names them). A call over one takes about
+-- 12 ms, so the list asks each host for its open sessions that way.
+--
 --   rex do sessionizer                    pick a row in the app
 --   rex do sessionizer key=KEY            open the row with id KEY
 --   rex do sessionizer list=true --json   print the rows and their ids
@@ -34,9 +42,13 @@ local roots = {
   "work", "Dropbox", "Dropbox/projects",
 }
 
--- Other hosts' rows are shown from this file, since a host that is down would
--- hold the palette up for its whole timeout. The action starts a script that
--- rewrites it after each list. This machine's rows are always fetched fresh.
+-- What is known about the other hosts is kept in this file, one entry a host:
+-- { host, home, sessions, dirs, note }. A script the action starts after each
+-- list rewrites it, since connecting to a host from here takes a few hundred
+-- milliseconds and one that is down would hold the palette up for its whole
+-- timeout. The projects in the list come from the file. So do the sessions,
+-- unless the app's connection can give the live ones (see live_sessions).
+-- This machine's rows are always fetched fresh.
 local cache = (os.getenv("XDG_CACHE_HOME") or home .. "/.cache") .. "/rex-sessionizer"
 local cache_file = cache .. "/remote.json"
 
@@ -201,35 +213,87 @@ local function host_rows(host, host_home, sess, dirs, current)
   return rows
 end
 
--- The rows of another host, or a note row saying why there are none.
-local function remote_rows(host)
+-- Script: the cache entry of another host. An entry without sessions is a
+-- host that could not be reached, and note says what is missing.
+local function remote_state(host)
   local api, name = rex.server(host), host_name(host)
   -- A connection can only look inside sessions it is attached to.
   local sess, term
   if api.call("session.attach_all", { event_scope = "session" }) then
     sess, term = sessions(api)
   end
-  if sess == nil then
-    return { { host = host, kind = "note", title = "cannot reach " .. name } }
-  end
+  if sess == nil then return { host = host, note = "cannot reach " .. name } end
   if term == nil then
-    local rows = host_rows(host, "", sess, {})
-    rows[#rows + 1] = {
-      host = host, kind = "note",
-      title = "no terminal on " .. name .. ": open one there to list its projects",
+    return {
+      host = host, home = "", sessions = sess, dirs = {},
+      note = "no terminal on " .. name .. ": open one there to list its projects",
     }
-    return rows
   end
   local dirs, remote_home = remote_dirs(api, term)
-  return host_rows(host, remote_home, sess, dirs)
+  return { host = host, home = remote_home, sessions = sess, dirs = dirs }
 end
 
--- Rebuild the cache of the other hosts' rows.
-local function refresh()
-  local rows = {}
-  for _, host in ipairs(rex.servers()) do
-    for _, row in ipairs(remote_rows(host)) do rows[#rows + 1] = row end
+-- When a call over the app's connection to a host last failed. Such a call
+-- can take 10 s to fail, so the host is left alone for a while afterwards.
+local failed_at = {}
+local retry_after = 60
+
+-- Action: the open sessions of host now, asked over the app's connection to
+-- it, or nil when the app lent none or the call fails. cached is the host's
+-- sessions in the cache, whose tab counts are reused.
+local function live_sessions(host, cached, lent)
+  if not lent[host] then return nil end
+  if failed_at[host] and os.time() - failed_at[host] < retry_after then return nil end
+  local ok, api = pcall(rex.server, host)
+  local r = ok and api.call("session.list")
+  if not r then
+    failed_at[host] = os.time()
+    return nil
   end
+  failed_at[host] = nil
+  local tabs = {}
+  for _, s in ipairs(cached) do tabs[s.id] = s.tabs end
+  local out = {}
+  for _, s in ipairs(r.sessions or {}) do
+    local n = tabs[s.session_id]
+    if n == nil then
+      -- Opened since the refresh.
+      local view = api.session.view{ session_id = s.session_id }
+      n = view and #view.windows
+    end
+    out[#out + 1] = { id = s.session_id, label = s.label or "", tabs = n }
+  end
+  return out
+end
+
+-- This machine's open sessions and the labels of its hosts, from the server
+-- rex talks to.
+local function home_state()
+  local sess, err = sessions(rex)
+  if sess == nil then error("sessionizer: " .. tostring(err), 0) end
+  local hosts = {}
+  for _, h in ipairs((rex.call("hosts.list") or {}).hosts or {}) do
+    hosts[#hosts + 1] = h.label
+  end
+  return { sessions = sess, hosts = hosts }
+end
+
+-- Run this file as a script with the CLI, which always talks to this
+-- machine's server, and return what the script returned.
+local function run_script(args)
+  local argv = { cli, "do", script, "--json", "--args", rex.json.encode(args) }
+  local r, err = rex.exec(argv, { timeout = 20 })
+  if r == nil then error("sessionizer: " .. err, 0) end
+  if not r.ok then
+    error(r.stderr ~= "" and r.stderr or "sessionizer: the script failed", 0)
+  end
+  if r.stdout:find("%S") then return rex.json.decode(r.stdout) end
+end
+
+-- Script: rebuild the cache of the other hosts.
+local function refresh()
+  local entries = {}
+  for _, host in ipairs(rex.servers()) do entries[#entries + 1] = remote_state(host) end
   -- A rename keeps a reader from seeing half a file.
   local tmp = cache_file .. ".tmp"
   local f = io.open(tmp, "w")
@@ -237,36 +301,49 @@ local function refresh()
     rex.exec{ "mkdir", "-p", cache }
     f = assert(io.open(tmp, "w"))
   end
-  f:write(rex.json.encode(rows))
+  f:write(rex.json.encode(entries))
   f:close()
   assert(os.rename(tmp, cache_file))
 end
 
-local function cached_rows()
+local function cached_hosts()
   local f = io.open(cache_file)
   if f == nil then return {} end
-  local rows = rex.json.decode(f:read("*a"))
+  local ok, entries = pcall(rex.json.decode, f:read("*a"))
   f:close()
-  return type(rows) == "table" and rows or {}
+  return ok and type(entries) == "table" and entries or {}
 end
 
 -- The picker's items and a table from item id to row. This machine's rows are
--- fetched now and the other hosts' come from the cache. Open sessions go
+-- fetched now and the other hosts' come from the cache, with their sessions
+-- replaced by the live ones where the app can ask. Open sessions go
 -- first, the current one last among them so the one used before sits on top,
 -- then projects, then notes about hosts. The host name is shown only when
--- there is more than one host.
-local function list(current)
-  local sess, err = sessions(rex)
-  if sess == nil then error("sessionizer: " .. tostring(err), 0) end
+-- there is more than one host. away is true while the app shows a session of
+-- another host.
+local function list(current, away)
+  local state = away and run_script{ home = true } or home_state()
+  local sess, hosts = state.sessions or {}, state.hosts or {}
   local rows = host_rows("", home, sess, local_dirs(), current)
 
-  local names, hosts = nil, (rex.call("hosts.list") or {}).hosts or {}
+  local names
   if #hosts > 0 then
     names = { [""] = local_name() }
-    for _, h in ipairs(hosts) do names[h.label] = host_name(h.label) end
-    for _, row in ipairs(cached_rows()) do
-      -- Skip rows of a host removed since the refresh.
-      if row.host ~= "" and names[row.host] then rows[#rows + 1] = row end
+    for _, label in ipairs(hosts) do names[label] = host_name(label) end
+    local lent = {}
+    for _, name in ipairs(rex.servers()) do lent[name] = true end
+    for _, e in ipairs(cached_hosts()) do
+      -- Skip a host removed since the refresh.
+      if type(e) == "table" and names[e.host] then
+        -- A host the refresh could not reach is not asked either.
+        if e.sessions then
+          local sess = live_sessions(e.host, e.sessions, lent) or e.sessions
+          for _, row in ipairs(host_rows(e.host, e.home or "", sess, e.dirs or {}, current)) do
+            rows[#rows + 1] = row
+          end
+        end
+        if e.note then rows[#rows + 1] = { host = e.host, kind = "note", title = e.note } end
+      end
     end
   end
 
@@ -313,17 +390,23 @@ local function project_session(api, row)
   return r.session_id
 end
 
--- Script: switch the app labeled app to a row of another host, making a
--- session for a project if needed. The request has to go through the server
--- that owns the session, which knows the app by its label and not by the
--- client ID it has here. Without a matching label, the app is taken to be the
--- only one connected there.
-local function open_remote(row, app)
+-- Script: switch the app with client ID client on this server to a row of
+-- another host, making a session for a project if needed. The request has to
+-- go through the server that owns the session, which knows the app by its
+-- label and not by the client ID it has here. Without a matching label, the
+-- app is taken to be the only one connected there.
+local function open_remote(row, client_id)
+  local app
+  for _, c in ipairs((rex.call("client.list") or {}).clients or {}) do
+    if c.client_id == client_id then app = c.info and c.info.label end
+  end
   local api = rex.server(row.host)
   local id = row.session_id or project_session(api, row)
   local match, apps = nil, {}
   for _, c in ipairs((api.call("client.list") or {}).clients or {}) do
-    if c.info and c.info.kind == "app" then
+    -- An app whose connection dropped stays listed as lost for a while, beside
+    -- the entry of its new connection, and can't be asked.
+    if c.info and c.info.kind == "app" and c.connection_state ~= "lost" then
       apps[#apps + 1] = c.client_id
       if app ~= nil and c.info.label == app then match = match or c.client_id end
     end
@@ -339,24 +422,19 @@ local function open_remote(row, app)
 end
 
 -- Action: switch the app that ran it to a row, making a session for a project
--- if needed.
-local function open(row, ctx)
+-- if needed. away is true while the app shows a session of another host.
+local function open(row, ctx, away)
   if row.kind == "note" then return end
-  if row.host == "" then
-    local id = row.session_id or project_session(rex, row)
-    rex.client.queue("session.select", { session_id = id })
+  if row.host ~= "" then
+    run_script{ open = row, client = ctx.client_id }
     return
   end
-  local app
-  for _, c in ipairs((rex.call("client.list") or {}).clients or {}) do
-    if c.client_id == ctx.client_id then app = c.info and c.info.label end
+  local id = row.session_id
+  if id == nil then
+    id = away and run_script{ session = row }.session_id or project_session(rex, row)
   end
-  local args = rex.json.encode{ open = row, app = app }
-  local r, err = rex.exec({ cli, "do", script, "--args", args }, { timeout = 20 })
-  if r == nil then error("sessionizer: " .. err, 0) end
-  if not r.ok then
-    error(r.stderr ~= "" and r.stderr or "sessionizer: could not open the row on " .. row.host, 0)
-  end
+  -- The app looks the session up on this server, whichever host it is showing.
+  rex.client.queue("session.select", { session_id = id })
 end
 
 rex.action{
@@ -365,7 +443,9 @@ rex.action{
   keywords = "project session sessionizer switch",
   args     = { key = "string?", list = "boolean?" },
   run      = function(ctx, args)
-    local items, rows, remote = list(ctx.session_id)
+    -- ctx.server names the host whose session the app is showing, if not ours.
+    local away = ctx.server ~= nil and ctx.server ~= ""
+    local items, rows, remote = list(ctx.session_id, away)
     if remote then
       -- Detached, or Rex would stop it when the action returns. Short timeout:
       -- a stuck host must not keep the refresh around.
@@ -387,10 +467,20 @@ rex.action{
       end
     end
     if rows[key] == nil then error("sessionizer: no row " .. key, 0) end
-    open(rows[key], ctx)
+    open(rows[key], ctx, away)
   end,
 }
 
 -- Run as a script by the action; rex.args is nil in init.lua.
-if rex.args and rex.args.refresh then refresh() end
-if rex.args and rex.args.open then open_remote(rex.args.open, rex.args.app) end
+local script_args = rex.args or {}
+if script_args.refresh then
+  refresh()
+elseif script_args.open then
+  open_remote(script_args.open, script_args.client)
+elseif script_args.home then
+  -- A connection can only look inside sessions it is attached to.
+  rex.call("session.attach_all", { event_scope = "session" })
+  return home_state()
+elseif script_args.session then
+  return { session_id = project_session(rex, script_args.session) }
+end
