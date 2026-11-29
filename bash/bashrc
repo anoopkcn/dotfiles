@@ -46,26 +46,25 @@ shopt -s histappend             # don't clobber the file on exit; share-history 
 source_file "$HOME/.privaterc"
 source_file "$BASH_CONFIG_DIR/minimal-prompt.sh"
 
-if command -v brew >/dev/null 2>&1; then
-    eval "$(brew shellenv)"
-fi
-
-if command -v brew >/dev/null 2>&1; then
-    BREW_PREFIX="$(brew --prefix)"
-    if [ -r "$BREW_PREFIX/etc/profile.d/bash_completion.sh" ]; then
-        source "$BREW_PREFIX/etc/profile.d/bash_completion.sh"
-    fi
-fi
-bind 'set completion-ignore-case on' 2>/dev/null
-
 # Up/Down: search history by what's already typed (prefix match), not blind stepping.
 # Bind both normal (\e[A) and application-mode (\eOA) cursor sequences for terminal portability.
 bind '"\e[A": history-search-backward' 2>/dev/null
 bind '"\e[B": history-search-forward'  2>/dev/null
 bind '"\eOA": history-search-backward' 2>/dev/null
 bind '"\eOB": history-search-forward'  2>/dev/null
+bind -x '"\C-r": __hay_history'
 
 eval "$(zenv hook bash)"
+
+__hay_history() {
+    local selected
+    selected=$(HISTTIMEFORMAT='' history |
+        awk '{ sub(/^ *[0-9]+[* ] /, ""); line[NR] = $0 }
+             END { for (i = NR; i > 0; i--) if (!seen[line[i]]++) print line[i] }' |
+        hay --query "$READLINE_LINE") || return
+    READLINE_LINE=$selected
+    READLINE_POINT=${#READLINE_LINE}
+}
 
 alias ls="ls --color=auto"
 alias vim="nvim"
