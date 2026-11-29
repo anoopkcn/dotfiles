@@ -1,4 +1,0 @@
-os_window_title "default"
-launch --var=session_name=default
-focus
-focus_os_window

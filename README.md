@@ -9,13 +9,5 @@ Repository includes `config` and `rc` files for `zsh`, and `nvim`
 - (optional) [`fd`](https://github.com/sharkdp/fd) alternative to `find`
 - [`neovim`](https://neovim.io) (>= 0.12) as editor
 
-## Installation
-
-Set the `PATH_TO_DOTFILES` to the path inside the `setup.sh` file
-
-```sh
-sh setup.sh
-```
-
 ## Licenses
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
