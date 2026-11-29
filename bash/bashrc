@@ -29,7 +29,7 @@ path_prepend() {
         esac
     done
 }
-path_prepend "$HOME/.local/bin" "$HOME/.cargo/bin"
+path_prepend "$HOME/.local/bin"
 export PATH
 
 export EDITOR='nvim'
@@ -44,14 +44,7 @@ HISTCONTROL=ignoreboth          # HIST_IGNORE_DUPS + HIST_IGNORE_SPACE
 shopt -s histappend             # don't clobber the file on exit; share-history in __prompt_command
 
 source_file "$HOME/.privaterc"
-
 source_file "$BASH_CONFIG_DIR/minimal-prompt.sh"
-source_file "$BASH_CONFIG_DIR/fzf.sh"
-
-alias notes="cd ~/Dropbox/notes"
-alias ls="ls --color"
-alias vim="nvim"
-alias pbcopy='xclip -sel clip'
 
 if command -v brew >/dev/null 2>&1; then
     eval "$(brew shellenv)"
@@ -72,11 +65,9 @@ bind '"\e[B": history-search-forward'  2>/dev/null
 bind '"\eOA": history-search-backward' 2>/dev/null
 bind '"\eOB": history-search-forward'  2>/dev/null
 
-if command -v fzf >/dev/null 2>&1; then
-    source <(fzf --bash)
-fi
-
-source_file "$HOME/.cargo/env"
-
 eval "$(zenv hook bash)"
+
+alias ls="ls --color=auto"
+alias vim="nvim"
+alias pbcopy='xclip -sel clip'
 

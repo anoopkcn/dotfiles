@@ -6,7 +6,6 @@ setopt extended_glob null_glob
 path=(
     /Users/akc/.local/bin
     /Library/TeX/texbin
-    # /Users/akc/.opencode/bin
     $path
 )
 typeset -U path
@@ -54,7 +53,6 @@ path() { echo -e ${PATH//:/\\n} }
 source_file ${HOME}/.privaterc
 source_file "${ZDOTDIR:-$HOME/.config/zsh}/plugin-manager.sh"
 source_file "${ZDOTDIR:-$HOME/.config/zsh}/minimal-prompt.sh"
-# source_file "${ZDOTDIR:-$HOME/.config/zsh}/fzf.sh"
 
 plugin add "zshzoo/macos"
 plugin add "zsh-users/zsh-syntax-highlighting"
