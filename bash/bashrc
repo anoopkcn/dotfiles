@@ -61,7 +61,7 @@ __hay_history() {
     selected=$(HISTTIMEFORMAT='' history |
         awk '{ sub(/^ *[0-9]+[* ] /, ""); line[NR] = $0 }
              END { for (i = NR; i > 0; i--) if (!seen[line[i]]++) print line[i] }' |
-        hay --query "$READLINE_LINE") || return
+        hay --history --query "$READLINE_LINE") || return
     READLINE_LINE=$selected
     READLINE_POINT=${#READLINE_LINE}
 }

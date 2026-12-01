@@ -71,7 +71,7 @@ hay-history-widget() {
   local selected num ret
   selected=$(fc -rl 1 |
     awk '{ cmd = $0; sub(/^ *[0-9]+[*]? +/, "", cmd); if (!seen[cmd]++) print }' |
-    hay --query "$LBUFFER")
+    hay --history --query "$LBUFFER")
   ret=$?
   if [[ -n $selected ]]; then
     num=${selected[(w)1]}
