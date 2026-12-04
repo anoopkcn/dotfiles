@@ -510,7 +510,7 @@ rex.action{
     local key, why = args.key, nil
     if key == nil then
       key, why = rex.ui.pick{
-        title       = "Open session",
+        title       = "Sessions",
         placeholder = "Filter, or type a folder or a new session name",
         items       = items,
         allow_other = true,
