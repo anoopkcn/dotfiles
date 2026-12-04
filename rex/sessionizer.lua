@@ -17,6 +17,10 @@
 -- the other hosts (rex.servers() then names them). A call over one takes about
 -- 12 ms, so the list asks each host for its open sessions that way.
 --
+-- Text typed in the picker that matches no row opens a session for it: a
+-- folder on this machine for text with a / or a leading ~, or else a new
+-- session of that name in the home directory.
+--
 --   rex do sessionizer                    pick a row in the app
 --   rex do sessionizer key=KEY            open the row with id KEY
 --   rex do sessionizer list=true --json   print the rows and their ids
@@ -78,8 +82,8 @@ local function terminal_block(view)
 end
 
 -- The open sessions of the server behind api (rex, or a rex.server table) as
--- { id, label, tabs }, then a terminal { session_id, block_id } if any session
--- has one. Returns nil and a message when the server can't be asked.
+-- { id, label, tabs, dir }, then a terminal { session_id, block_id } if any
+-- session has one. Returns nil and a message when the server can't be asked.
 local function sessions(api)
   local r, err = api.call("session.list")
   if r == nil then return nil, err end
@@ -88,13 +92,27 @@ local function sessions(api)
     -- session.list gives no tab counts. A session the caller isn't attached to
     -- can't be viewed, and just shows none; the app attaches to all of them.
     local view = api.session.view{ session_id = s.session_id }
-    out[#out + 1] = { id = s.session_id, label = s.label or "", tabs = view and #view.windows }
-    if term == nil and view then
-      local block = terminal_block(view)
-      if block then term = { session_id = s.session_id, block_id = block } end
-    end
+    local block = view and terminal_block(view)
+    -- The foreground program's directory; pwd is empty unless the shell
+    -- reports it with OSC 7.
+    local proc = block and api.block.call(terminal, "process", {
+      session_id = s.session_id, block_id = block,
+    })
+    out[#out + 1] = {
+      id = s.session_id, label = s.label or "", tabs = view and #view.windows,
+      dir = proc and proc.foreground and proc.foreground.cwd,
+    }
+    if term == nil and block then term = { session_id = s.session_id, block_id = block } end
   end
   return out, term
+end
+
+-- path with host_home shown as ~.
+local function tilde(path, host_home)
+  if host_home ~= "" and (path .. "/"):sub(1, #host_home + 1) == host_home .. "/" then
+    return "~" .. path:sub(#host_home + 1)
+  end
+  return path
 end
 
 -- Append parent's visible folders to dirs, sorted ignoring case.
@@ -169,9 +187,7 @@ local function host_rows(host, host_home, sess, dirs, current)
       local parent, name = dir:match("^(.*)/([^/]+)$")
       local key = name:gsub("%.", "_")
       local key2 = parent:match("[^/]*$"):gsub("%.", "_") .. "/" .. key
-      if host_home ~= "" and (parent .. "/"):sub(1, #host_home + 1) == host_home .. "/" then
-        parent = "~" .. parent:sub(#host_home + 1)
-      end
+      parent = tilde(parent, host_home)
       projects[#projects + 1] = { dir = dir, name = name, parent = parent, key = key, key2 = key2 }
       count[key] = (count[key] or 0) + 1
     end
@@ -194,8 +210,11 @@ local function host_rows(host, host_home, sess, dirs, current)
   for _, s in ipairs(sess) do
     open[s.label] = true
     local p = by_label[s.label]
-    local subtitle = s.tabs and (s.tabs .. (s.tabs == 1 and " tab" or " tabs"))
-    if s.id == current then subtitle = (subtitle and subtitle .. ", " or "") .. "current" end
+    local parts = {}
+    if s.dir then parts[#parts + 1] = tilde(s.dir, host_home) end
+    if s.tabs then parts[#parts + 1] = s.tabs .. (s.tabs == 1 and " tab" or " tabs") end
+    if s.id == current then parts[#parts + 1] = "current" end
+    local subtitle = #parts > 0 and table.concat(parts, ", ") or nil
     rows[#rows + 1] = {
       host = host, kind = s.id == current and "current" or "session", session_id = s.id,
       title = p and p.name or (s.label ~= "" and s.label or "unnamed session"),
@@ -214,8 +233,9 @@ local function host_rows(host, host_home, sess, dirs, current)
 end
 
 -- Script: the cache entry of another host. An entry without sessions is a
--- host that could not be reached, and note says what is missing.
-local function remote_state(host)
+-- host that could not be reached, and note says what is missing. prev is the
+-- host's entry from the last refresh, or {}.
+local function remote_state(host, prev)
   local api, name = rex.server(host), host_name(host)
   -- A connection can only look inside sessions it is attached to.
   local sess, term
@@ -224,9 +244,12 @@ local function remote_state(host)
   end
   if sess == nil then return { host = host, note = "cannot reach " .. name } end
   if term == nil then
+    -- Folders are listed through a terminal, so with none open the host's
+    -- projects are the ones found last time.
+    local dirs = prev.dirs or {}
     return {
-      host = host, home = "", sessions = sess, dirs = {},
-      note = "no terminal on " .. name .. ": open one there to list its projects",
+      host = host, home = prev.home or "", sessions = sess, dirs = dirs,
+      note = #dirs == 0 and "no terminal on " .. name .. ": open one there to list its projects" or nil,
     }
   end
   local dirs, remote_home = remote_dirs(api, term)
@@ -240,7 +263,7 @@ local retry_after = 60
 
 -- Action: the open sessions of host now, asked over the app's connection to
 -- it, or nil when the app lent none or the call fails. cached is the host's
--- sessions in the cache, whose tab counts are reused.
+-- sessions in the cache, whose tab counts and directories are reused.
 local function live_sessions(host, cached, lent)
   if not lent[host] then return nil end
   if failed_at[host] and os.time() - failed_at[host] < retry_after then return nil end
@@ -251,17 +274,18 @@ local function live_sessions(host, cached, lent)
     return nil
   end
   failed_at[host] = nil
-  local tabs = {}
-  for _, s in ipairs(cached) do tabs[s.id] = s.tabs end
+  local known = {}
+  for _, s in ipairs(cached) do known[s.id] = s end
   local out = {}
   for _, s in ipairs(r.sessions or {}) do
-    local n = tabs[s.session_id]
-    if n == nil then
+    local k = known[s.session_id]
+    local n, dir = k and k.tabs, k and k.dir
+    if k == nil then
       -- Opened since the refresh.
       local view = api.session.view{ session_id = s.session_id }
       n = view and #view.windows
     end
-    out[#out + 1] = { id = s.session_id, label = s.label or "", tabs = n }
+    out[#out + 1] = { id = s.session_id, label = s.label or "", tabs = n, dir = dir }
   end
   return out
 end
@@ -290,10 +314,24 @@ local function run_script(args)
   if r.stdout:find("%S") then return rex.json.decode(r.stdout) end
 end
 
+local function cached_hosts()
+  local f = io.open(cache_file)
+  if f == nil then return {} end
+  local ok, entries = pcall(rex.json.decode, f:read("*a"))
+  f:close()
+  return ok and type(entries) == "table" and entries or {}
+end
+
 -- Script: rebuild the cache of the other hosts.
 local function refresh()
+  local prev = {}
+  for _, e in ipairs(cached_hosts()) do
+    prev[e.host] = e
+  end
   local entries = {}
-  for _, host in ipairs(rex.servers()) do entries[#entries + 1] = remote_state(host) end
+  for _, host in ipairs(rex.servers()) do
+    entries[#entries + 1] = remote_state(host, prev[host] or {})
+  end
   -- A rename keeps a reader from seeing half a file.
   local tmp = cache_file .. ".tmp"
   local f = io.open(tmp, "w")
@@ -304,14 +342,6 @@ local function refresh()
   f:write(rex.json.encode(entries))
   f:close()
   assert(os.rename(tmp, cache_file))
-end
-
-local function cached_hosts()
-  local f = io.open(cache_file)
-  if f == nil then return {} end
-  local ok, entries = pcall(rex.json.decode, f:read("*a"))
-  f:close()
-  return ok and type(entries) == "table" and entries or {}
 end
 
 -- The picker's items and a table from item id to row. This machine's rows are
@@ -437,6 +467,28 @@ local function open(row, ctx, away)
   rex.client.queue("session.select", { session_id = id })
 end
 
+-- The row for text typed in the picker instead of a chosen row. Text with a
+-- / or a leading ~ is a folder on this machine, relative to the home
+-- directory unless absolute, and a folder not listed gets its ~ path as the
+-- session's name. Any other text names a session that starts in the home
+-- directory. rows is the picker's table from item id to row. Returns
+-- nil when nothing was typed, and nil and a message when the folder doesn't
+-- exist.
+local function typed_row(text, rows)
+  text = text:match("^%s*(.-)%s*$")
+  if text == "" then return nil end
+  if not (text:find("/") or text:find("^~")) then
+    return { host = "", kind = "project", label = text, dir = home }
+  end
+  local dir = text:gsub("^~/?", home .. "/"):gsub("/+$", "")
+  if dir:sub(1, 1) ~= "/" then dir = home .. "/" .. dir end
+  if rows["|" .. dir] then return rows["|" .. dir] end
+  local r = rex.exec{ "test", "-d", dir }
+  if not (r and r.ok) then return nil, "no folder " .. text end
+  -- The ~ path, which can't clash with a project's label.
+  return { host = "", kind = "project", label = tilde(dir, home), dir = dir }
+end
+
 rex.action{
   name     = "sessionizer",
   title    = "Open Project Session...",
@@ -458,16 +510,27 @@ rex.action{
     if key == nil then
       key, why = rex.ui.pick{
         title       = "Open session",
-        placeholder = "Filter sessions and projects",
+        placeholder = "Filter, or type a folder or a new session name",
         items       = items,
+        allow_other = true,
       }
       if key == nil then
         if why ~= "cancelled" then rex.log("warn", "sessionizer: " .. why) end
         return
       end
     end
-    if rows[key] == nil then error("sessionizer: no row " .. key, 0) end
-    open(rows[key], ctx, away)
+    local row
+    if type(key) == "table" then
+      row, why = typed_row(key.text, rows)
+      if row == nil then
+        if why then error("sessionizer: " .. why, 0) end
+        return
+      end
+    else
+      row = rows[key]
+      if row == nil then error("sessionizer: no row " .. key, 0) end
+    end
+    open(row, ctx, away)
   end,
 }
 
