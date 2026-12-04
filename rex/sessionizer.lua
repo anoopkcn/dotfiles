@@ -377,7 +377,8 @@ local function list(current, away)
     end
   end
 
-  local icons = { session = "code", current = "code", project = "folder", note = "server" }
+  -- Projects have no icon, so open sessions stand out.
+  local icons = { session = "star", current = "star", note = "server" }
   local items, by_id = {}, {}
   for _, kind in ipairs{ "session", "current", "project", "note" } do
     for _, row in ipairs(rows) do
