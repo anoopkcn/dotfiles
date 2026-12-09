@@ -201,7 +201,7 @@ vim.keymap.set('n', '<leader>fW', function() require('fff').live_grep({ query = 
     { desc = 'Live grep WORD under cursor' })
 
 
-vim.lsp.enable({ "clangd", "lua_ls", "pyright", "ruff", "ts_ls" })
+vim.lsp.enable({ "clangd", "lua_ls", "ruff", "ty", "ts_ls" })
 vim.g.lsp_autocomplete = false
 vim.api.nvim_create_user_command("LspAutocomplete", function(opts)
     local on = (opts.args == "on") or (opts.args == "" and not vim.g.lsp_autocomplete)
