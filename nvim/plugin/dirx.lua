@@ -69,15 +69,6 @@ local function mark_rows(buf, namespace)
     return rows
 end
 
--- Forget undo history, so u can't bring back the lines of an earlier render.
----@param buf integer
-local function clear_undo(buf)
-    local undolevels = vim.bo[buf].undolevels
-    vim.bo[buf].undolevels = -1
-    api.nvim_buf_set_lines(buf, 0, 1, false, api.nvim_buf_get_lines(buf, 0, 1, false))
-    vim.bo[buf].undolevels = undolevels
-end
-
 api.nvim_create_autocmd('User', {
     group = group,
     pattern = 'DirReadPost',
@@ -86,7 +77,11 @@ api.nvim_create_autocmd('User', {
         local buf = args.buf
         local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
         listings[buf] = { lines = lines, copies = {} }
-        clear_undo(buf)
+        -- Forget undo history, so u can't bring back the lines of an earlier render.
+        local undolevels = vim.bo[buf].undolevels
+        vim.bo[buf].undolevels = -1
+        api.nvim_buf_set_lines(buf, 0, 1, false, { lines[1] })
+        vim.bo[buf].undolevels = undolevels
         api.nvim_buf_clear_namespace(buf, ns_entries, 0, -1)
         api.nvim_buf_clear_namespace(buf, ns_copies, 0, -1)
         for i, line in ipairs(lines) do
@@ -133,9 +128,9 @@ local output_state = { bufnr = nil, winid = nil, job_id = nil, terminated = fals
 ---@return boolean stopped
 local function stop_job()
     local jid = output_state.job_id
-    if jid and jid > 0 then
+    if jid then
         output_state.terminated = true
-        pcall(vim.fn.jobstop, jid)
+        vim.fn.jobstop(jid)
         return true
     end
     return false
@@ -217,7 +212,7 @@ local function ensure_output_window()
         local bufnr = api.nvim_create_buf(false, true)
         vim.bo[bufnr].bufhidden = 'hide'
         vim.bo[bufnr].filetype = 'dirx_output'
-        pcall(api.nvim_buf_set_name, bufnr, 'DirxShellOutput')
+        api.nvim_buf_set_name(bufnr, 'DirxShellOutput')
         vim.keymap.set('n', 'q', close_output, { buf = bufnr, nowait = true })
         vim.keymap.set('n', '<C-c>', function()
             -- Interrupt a running job; if nothing is running, dismiss the window.
@@ -487,16 +482,6 @@ local function create(path, is_dir)
     end
 end
 
--- Name typed on a line, and whether it asks for a directory (trailing /).
----@param line string
----@return string name
----@return boolean is_dir
-local function parse_line(line)
-    local name = vim.trim(line)
-    local is_dir = name:sub(-1) == '/'
-    return (name:gsub('/+$', ''):gsub('%z', '\n')), is_dir
-end
-
 -- notes.txt -> notes_copy_1.txt, src/ -> src_copy_1/, with the first N that is free
 -- on disk and not in taken. Copying a copy counts on: notes_copy_1.txt ->
 -- notes_copy_2.txt.
@@ -673,7 +658,10 @@ local function collect(buf, plan, errors)
 
     for i, line in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
         local ids, copy_ids = rows[i - 1], copy_rows[i - 1]
-        local name, is_dir = parse_line(line)
+        -- The typed name, and whether it asks for a directory (trailing /).
+        local name = vim.trim(line)
+        local is_dir = name:sub(-1) == '/'
+        name = name:gsub('/+$', ''):gsub('%z', '\n')
         local count = (ids and #ids or 0) + (copy_ids and #copy_ids or 0)
         if count > 1 then
             table.insert(errors, string.format('%s line %d holds %d entries (joined lines?)', dir, i, count))
@@ -896,18 +884,6 @@ local function apply(plan, dirs)
     end
 end
 
--- Deepest directory that holds all of paths.
----@param paths string[]
-local function common_dir(paths)
-    local root = paths[1]
-    for _, path in ipairs(paths) do
-        while root ~= '/' and path ~= root and not vim.startswith(path, root .. '/') do
-            root = vim.fs.dirname(root)
-        end
-    end
-    return root
-end
-
 -- :w in any listing applies the edits of every listing with unsaved ones, after
 -- one confirm.
 ---@param buf integer
@@ -933,7 +909,13 @@ local function write_listings(buf)
     for _, c in ipairs(plan.creates) do
         table.insert(paths, vim.fs.dirname(c.path))
     end
-    local root = common_dir(paths)
+    -- Deepest directory that holds all of paths.
+    local root = paths[1]
+    for _, path in ipairs(paths) do
+        while root ~= '/' and path ~= root and not vim.startswith(path, root .. '/') do
+            root = vim.fs.dirname(root)
+        end
+    end
     -- Not vim.fs.relpath, which would expand a $VAR or ~ in a name.
     ---@param path string
     local function display(path)
@@ -983,13 +965,6 @@ local function write_listings(buf)
     refresh(dirs)
 end
 
-local function reload()
-    if vim.bo.modified and vim.fn.confirm('Discard changes to the listing?', '&Yes\n&No', 2) ~= 1 then
-        return
-    end
-    nvim_dir._reload()
-end
-
 ---------------------------------------------------------------------------
 -- Setup
 ---------------------------------------------------------------------------
@@ -1021,7 +996,12 @@ api.nvim_create_autocmd('FileType', {
             end
         end, 'Stop running shell command')
         -- Replaces dir.lua's R, which would drop unsaved edits without asking.
-        bmap('n', 'R', reload, 'Reload listing (asks before dropping edits)')
+        bmap('n', 'R', function()
+            if vim.bo.modified and vim.fn.confirm('Discard changes to the listing?', '&Yes\n&No', 2) ~= 1 then
+                return
+            end
+            nvim_dir._reload()
+        end, 'Reload listing (asks before dropping edits)')
 
         api.nvim_clear_autocmds({ group = group, buf = buf })
         -- nested: the reload after applying goes through the listing's BufReadCmd.
