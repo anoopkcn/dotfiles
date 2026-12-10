@@ -83,7 +83,7 @@ hay-history-widget() {
 zle -N hay-history-widget
 bindkey '^R' hay-history-widget
 
+# Aliases
 alias duh="du -h -d 0 [^.]*"
 alias ls="ls --color=auto"
 alias vim="nvim"
-
