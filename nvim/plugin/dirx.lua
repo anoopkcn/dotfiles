@@ -218,13 +218,13 @@ local function ensure_output_window()
         vim.bo[bufnr].bufhidden = 'hide'
         vim.bo[bufnr].filetype = 'dirx_output'
         pcall(api.nvim_buf_set_name, bufnr, 'DirxShellOutput')
-        vim.keymap.set('n', 'q', close_output, { buffer = bufnr, nowait = true })
+        vim.keymap.set('n', 'q', close_output, { buf = bufnr, nowait = true })
         vim.keymap.set('n', '<C-c>', function()
             -- Interrupt a running job; if nothing is running, dismiss the window.
             if not stop_job() then
                 pcall(vim.cmd.close)
             end
-        end, { buffer = bufnr, nowait = true })
+        end, { buf = bufnr, nowait = true })
         output_state.bufnr = bufnr
     end
     if not output_win_open() then
@@ -375,7 +375,7 @@ end
 ---@param input string
 local function resolve(dir, input)
     local path = vim.fs.abspath(input, { cwd = dir, plain = not vim.startswith(input, '~/') })
-    return vim.fs.normalize(path, { expand_env = false })
+    return vim.fs.normalize(path, { plain = true })
 end
 
 -- Same inode, e.g. foo and Foo on a case-insensitive filesystem.
@@ -391,7 +391,7 @@ end
 ---@param dirs table<string, true>
 local function refresh(dirs)
     for _, buf in ipairs(api.nvim_list_bufs()) do
-        if dirs[vim.fs.normalize(api.nvim_buf_get_name(buf), { expand_env = false })] then
+        if dirs[vim.fs.normalize(api.nvim_buf_get_name(buf), { plain = true })] then
             reload_listing(buf)
         end
     end
@@ -925,7 +925,7 @@ local function write_listings(buf)
     end
 
     local paths = vim.tbl_map(function(b)
-        return vim.fs.normalize(api.nvim_buf_get_name(b), { expand_env = false })
+        return vim.fs.normalize(api.nvim_buf_get_name(b), { plain = true })
     end, bufs)
     for _, c in ipairs(vim.list_extend(vim.list_slice(plan.copies), plan.moves)) do
         vim.list_extend(paths, { vim.fs.dirname(c.src), vim.fs.dirname(c.dst) })
@@ -1007,7 +1007,7 @@ api.nvim_create_autocmd('FileType', {
     callback = function(args)
         local buf = args.buf
         local function bmap(modes, lhs, rhs, desc)
-            vim.keymap.set(modes, lhs, rhs, { buffer = buf, silent = true, desc = desc })
+            vim.keymap.set(modes, lhs, rhs, { buf = buf, silent = true, desc = desc })
         end
         bmap({ 'n', 'x' }, '!', function()
             run(false)
@@ -1023,11 +1023,11 @@ api.nvim_create_autocmd('FileType', {
         -- Replaces dir.lua's R, which would drop unsaved edits without asking.
         bmap('n', 'R', reload, 'Reload listing (asks before dropping edits)')
 
-        api.nvim_clear_autocmds({ group = group, buffer = buf })
+        api.nvim_clear_autocmds({ group = group, buf = buf })
         -- nested: the reload after applying goes through the listing's BufReadCmd.
         api.nvim_create_autocmd('BufWriteCmd', {
             group = group,
-            buffer = buf,
+            buf = buf,
             nested = true,
             desc = 'dirx: apply the edits of all listings',
             callback = function()
@@ -1036,7 +1036,7 @@ api.nvim_create_autocmd('FileType', {
         })
         api.nvim_create_autocmd('TextYankPost', {
             group = group,
-            buffer = buf,
+            buf = buf,
             desc = 'dirx: remember yanked entries for a put in another listing',
             callback = function()
                 remember_yank(buf)
@@ -1044,7 +1044,7 @@ api.nvim_create_autocmd('FileType', {
         })
         api.nvim_create_autocmd({ 'TextChanged', 'InsertLeave' }, {
             group = group,
-            buffer = buf,
+            buf = buf,
             desc = 'dirx: name put copies',
             callback = function()
                 mark_copies(buf)
@@ -1052,7 +1052,7 @@ api.nvim_create_autocmd('FileType', {
         })
         api.nvim_create_autocmd('BufWipeout', {
             group = group,
-            buffer = buf,
+            buf = buf,
             desc = 'dirx: forget listing',
             callback = function()
                 listings[buf] = nil

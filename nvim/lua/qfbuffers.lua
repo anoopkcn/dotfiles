@@ -104,9 +104,9 @@ function M.open()
     set_list(items, ' ')
     vim.cmd('botright copen')
     vim.keymap.set('n', 'dd', delete_under_cursor,
-        { buffer = true, desc = 'qfbuffers: delete buffer under cursor' })
+        { buf = 0, desc = 'qfbuffers: delete buffer under cursor' })
     vim.keymap.set('n', 'gq', '<Cmd>cclose<CR>',
-        { buffer = true, desc = 'qfbuffers: close window' })
+        { buf = 0, desc = 'qfbuffers: close window' })
 end
 
 return M

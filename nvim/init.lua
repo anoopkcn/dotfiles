@@ -229,7 +229,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
                 vim.bo[bufnr].autocomplete = true
             end
         end
-        local map_opts = { buffer = bufnr, silent = true }
+        local map_opts = { buf = bufnr, silent = true }
         map("n", "K", function()
             vim.lsp.buf.hover({ max_height = 30, max_width = 100, border = "rounded" })
         end, vim.tbl_extend("force", map_opts, { desc = "LSP hover" }))
