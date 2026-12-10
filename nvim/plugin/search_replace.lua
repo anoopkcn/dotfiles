@@ -1,29 +1,6 @@
-local function get_visual_text()
-    local mode = vim.fn.mode()
-
-    local s = vim.fn.getpos("v")
-    local e = vim.fn.getpos(".")
-
-    local start_row = s[2]
-    local end_row = e[2]
-
-    if start_row > end_row then
-        start_row, end_row = end_row, start_row
-    end
-
-    -- Linewise visual mode: V
-    if mode == "V" then
-        local lines = vim.api.nvim_buf_get_lines(0, start_row - 1, end_row, false)
-        return table.concat(lines, "\n")
-    end
-
-    -- Characterwise visual mode: v
-    local text = table.concat(vim.fn.getregion(s, e), "\n")
-    return text
-end
-
 local function replace_visual_selection()
-    local text = get_visual_text()
+    local lines = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = vim.fn.mode() })
+    local text = table.concat(lines, "\n")
 
     if text == "" then
         return
