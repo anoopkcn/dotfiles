@@ -1,7 +1,6 @@
 -- neovim config file
 -- by @anoopkcn
 
--- TASK(20260921-124325): check for neovim update to see to check if ui2 is natively supported
 require('vim._core.ui2').enable()
 vim.opt.fillchars:append("msgsep:─")
 
@@ -131,9 +130,6 @@ vim.pack.add({
         src = "https://github.com/anoopkcn/filemarks.nvim"
     },
     {
-        src = "https://github.com/anoopkcn/tatr.nvim"
-    },
-    {
         src = "https://github.com/nvim-treesitter/nvim-treesitter",
         name = "treesitter"
     }
@@ -147,13 +143,19 @@ require("mini.diff").setup({
 })
 
 map("n", "<leader>G", "<CMD>Git<CR>", { silent = true, desc = "Open :Git Status" })
-vim.keymap.set("n", "<leader>tn", "<CMD>Tatr new<CR>", { desc = "tatr: new task" })
-vim.keymap.set("n", "<leader>tt", "<CMD>Tatr todo<CR>", { desc = "tatr: TODO to task" })
-vim.keymap.set("n", "<leader>tf", ":Tatr find ", { desc = "tatr: find task" })
-vim.keymap.set("n", "<leader>tr", "<CMD>Tatr ref<CR>", { desc = "tatr: task references" })
-vim.keymap.set("n", "<leader>ty", "<CMD>Tatr yank<CR>", { desc = "tatr: yank HUID" })
-vim.keymap.set("n", "<leader>tl", "<CMD>Tatr ls<CR>", { desc = "tatr: list tasks" })
-vim.keymap.set("n", "<leader>tg", "<CMD>Tatr goto<CR>", { desc = "tatr: go to task under cursor" })
+
+vim.opt.runtimepath:prepend(vim.fn.expand("~/develop/lorebin.nvim"))
+if vim.fn.executable("lorebin") == 0 then
+    require("lorebin").setup({ lorebin_cmd = vim.fn.expand("~/develop/lorebin/zig-out/bin/lorebin") })
+end
+
+map("n", "<leader>tn", "<Cmd>Lorebin new<CR>", { desc = "Create a Lorebin task" })
+map("n", "<leader>tt", "<Cmd>Lorebin todo<CR>", { desc = "Convert a TODO to a task" })
+map("n", "<leader>tf", ":Lorebin find ", { desc = "Find a Lorebin record" })
+map("n", "<leader>tr", "<Cmd>Lorebin ref<CR>", { desc = "List record references" })
+map("n", "<leader>ty", "<Cmd>Lorebin yank<CR>", { desc = "Copy the record ID" })
+map("n", "<leader>tl", "<Cmd>Lorebin ls<CR>", { desc = "List open tasks" })
+map("n", "<leader>tg", "<Cmd>Lorebin goto<CR>", { desc = "Open the referenced record" })
 
 -- TREESITTER
 local treesitter = require("nvim-treesitter")
@@ -240,11 +242,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 
 
 -- LOCAL PLUGINS
-
-
--- TASK(20261003-233238): figure out what to do with stitch.nvim
--- vim.opt.runtimepath:prepend('/home/akc/develop/stitch.nvim')
-
 -- vim.opt.runtimepath:prepend('/Users/akc/develop/filemarks.nvim')
 
 require("filemarks").setup({ dir_open_cmd = "edit %s" }) --  show_help = false

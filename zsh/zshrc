@@ -87,3 +87,5 @@ bindkey '^R' hay-history-widget
 alias duh="du -h -d 0 [^.]*"
 alias ls="ls --color=auto"
 alias vim="nvim"
+
+export PATH="$HOME/develop/lorebin/zig-out/bin:$PATH"
