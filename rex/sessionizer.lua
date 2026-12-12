@@ -203,6 +203,8 @@ local function host_rows(host, host_home, sess, dirs, current)
   local by_label = {}
   for _, p in ipairs(projects) do
     if count[p.key] > 1 and count2[p.key2] > 1 then p.label = p.parent .. "/" .. p.name end
+    -- The first root is implicit unless a name occurs in more than one root.
+    if p.parent ~= "~/" .. roots[1] or count[p.key] > 1 then p.location = p.parent end
     by_label[p.label] = by_label[p.label] or p
   end
 
@@ -210,22 +212,22 @@ local function host_rows(host, host_home, sess, dirs, current)
   for _, s in ipairs(sess) do
     open[s.label] = true
     local p = by_label[s.label]
-    local parts = {}
-    if s.dir then parts[#parts + 1] = tilde(s.dir, host_home) end
-    if s.tabs then parts[#parts + 1] = s.tabs .. (s.tabs == 1 and " tab" or " tabs") end
-    if s.id == current then parts[#parts + 1] = "current" end
-    local subtitle = #parts > 0 and table.concat(parts, ", ") or nil
+    local subtitle = p and p.location
+    if s.dir and (not p or s.dir ~= p.dir) then subtitle = tilde(s.dir, host_home) end
+    local status = {}
+    if s.id == current then status[#status + 1] = "Current" end
+    if s.tabs then status[#status + 1] = s.tabs .. (s.tabs == 1 and " tab" or " tabs") end
     rows[#rows + 1] = {
       host = host, kind = s.id == current and "current" or "session", session_id = s.id,
       title = p and p.name or (s.label ~= "" and s.label or "unnamed session"),
-      subtitle = subtitle,
+      subtitle = subtitle, detail = #status > 0 and table.concat(status, " · ") or "Open",
     }
   end
   for _, p in ipairs(projects) do
     if not open[p.label] then
       rows[#rows + 1] = {
         host = host, kind = "project", label = p.label, dir = p.dir,
-        title = p.name, subtitle = p.parent,
+        title = p.name, detail = p.location,
       }
     end
   end
@@ -377,17 +379,20 @@ local function list(current, away)
     end
   end
 
-  -- Projects have no icon, so open sessions stand out.
-  local icons = { session = "star", current = "star", note = "server" }
+  local icons = { session = "terminal", current = "terminal", project = "folder", note = "server" }
   local items, by_id = {}, {}
   for _, kind in ipairs{ "session", "current", "project", "note" } do
     for _, row in ipairs(rows) do
       if row.kind == kind then
         local id = row.host .. "|" .. (row.session_id or row.dir or "")
         by_id[id] = row
+        local detail = row.detail
+        if names then
+          detail = detail and (detail .. " · " .. names[row.host]) or names[row.host]
+        end
         items[#items + 1] = {
           id = id, icon = icons[kind], title = row.title,
-          subtitle = row.subtitle, detail = names and names[row.host],
+          subtitle = row.subtitle, detail = detail,
         }
       end
     end
@@ -511,7 +516,7 @@ rex.action{
     if key == nil then
       key, why = rex.ui.pick{
         title       = "Sessions",
-        placeholder = "Filter, or type a folder or a new session name",
+        placeholder = "Search or enter a name or path",
         items       = items,
         allow_other = true,
       }
