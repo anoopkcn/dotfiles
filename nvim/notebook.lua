@@ -173,6 +173,17 @@ function Notebook.status()
 end
 
 vim.o.winbar = "%!v:lua.Notebook.status()"
+-- Keeping the old column can land gg several screen rows into a wrapped line.
+map({ "n", "x" }, "gg", "gg0")
+-- Move by screen row unless a count specifies file lines.
+for _, key in ipairs({ "j", "k", "<Down>", "<Up>" }) do
+    map({ "n", "x" }, key, function()
+        return vim.v.count == 0 and "g" .. key or key
+    end, { expr = true })
+end
+map("i", "<Up>", "<C-o>gk")
+map("i", "<Down>", "<C-o>gj")
+
 map({ "n", "v" }, "<leader>p", [["+p]])
 map("n", "q", Notebook.hide)
 local function next_note() Notebook.select(current() % #notes + 1) end
