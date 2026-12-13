@@ -43,7 +43,6 @@ local map = vim.keymap.set
 map({ "n", "v" }, "<Space>", "<Nop>", { silent = true, desc = "Disable Space (reserved as leader)" })
 map({ "n", "v" }, "<C-Space>", "<Nop>", { silent = true, desc = "Disable Ctrl-Space" })
 map({ "n", "v" }, "<leader>p", [["+p]], { silent = true, desc = "Paste from system clipboard" })
-map({ "n", "v" }, "<leader>y", [["+y]], { silent = true, desc = "Yank to system clipboard" })
 map({ "n", "v" }, "<leader>d", [["_d]], { silent = true, desc = "Delete without overwriting register" })
 map("v", "<", "<gv", { silent = true, desc = "Indent left and reselect" })
 map("v", ">", ">gv", { silent = true, desc = "Indent right and reselect" })
@@ -81,7 +80,13 @@ map('n', '-', '<Plug>(nvim-dir-up)')
 
 vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
     group = vim.api.nvim_create_augroup("highlight_yank", { clear = true }),
-    callback = function() vim.hl.hl_op() end,
+    callback = function()
+        local event = vim.v.event
+        if event.operator == "y" and event.regname == "" then
+            vim.fn.setreg("+", event.regcontents, event.regtype)
+        end
+        vim.hl.hl_op()
+    end,
 })
 
 -- Neovim maps .smd to rmd (Sweave), whose syntax breaks on ```python fences; treat SuperMD as markdown
