@@ -175,8 +175,8 @@ end
 vim.o.winbar = "%!v:lua.Notebook.status()"
 -- Keeping the old column can land gg several screen rows into a wrapped line.
 map({ "n", "x" }, "gg", "gg0")
--- Move by screen row unless a count specifies file lines.
-for _, key in ipairs({ "j", "k", "<Down>", "<Up>" }) do
+-- Arrow keys move by screen row unless a count specifies file lines.
+for _, key in ipairs({ "<Down>", "<Up>" }) do
     map({ "n", "x" }, key, function()
         return vim.v.count == 0 and "g" .. key or key
     end, { expr = true })
