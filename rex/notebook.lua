@@ -85,7 +85,12 @@ local function toggle(ctx)
     layout = rex.layout.block{
       label = label,
       flavor = "com.superlogical.terminal.shell",
-      options = { shell = "none", command = { nvim, "--server", socket, "--remote-ui" } },
+      options = {
+        shell = "none",
+        command = { nvim, "--server", socket, "--remote-ui" },
+        -- Rex can keep the exited terminal open when the notebook is dismissed immediately.
+        exit = { quick_exit_threshold_ms = 0 },
+      },
     },
   }
   if not layer then error(err, 0) end
