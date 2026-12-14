@@ -3,11 +3,9 @@
 -- machine and on the hosts in `rex hosts`, and switches the Rex app to the one
 -- picked. init.lua loads it with require("sessionizer").
 --
--- The action runs inside the Rex server and uses its Lua API, so listing
--- starts one process (find) and switching to a row on this machine starts
--- none. An action can't count on reaching other hosts (rex.servers() is empty
--- when the CLI runs it), so their rows are listed and opened by running this
--- file as a script with the CLI, which can.
+-- The action runs inside the Rex server. When the CLI invokes it, rex.servers()
+-- is empty, so the action also runs this file as a standalone script to list
+-- and open rows on other hosts.
 --
 -- While the app shows a session of another host, the action's API calls go to
 -- that host and nothing in the action reaches this server. This machine's
@@ -460,7 +458,6 @@ end
 -- Action: switch the app that ran it to a row, making a session for a project
 -- if needed. away is true while the app shows a session of another host.
 local function open(row, ctx, away)
-  if row.kind == "note" then return end
   if row.host ~= "" then
     run_script{ open = row, client = ctx.client_id }
     return
@@ -536,6 +533,10 @@ rex.action{
       row = rows[key]
       if row == nil then error("sessionizer: no row " .. key, 0) end
     end
+    if row.kind == "note" then return end
+    -- Let the macOS picker restore focus before switching sessions. Even
+    -- queued actions can run too early, and rex.sleep only works in scripts.
+    if args.key == nil then rex.exec{ "sleep", "0.15" } end
     open(row, ctx, away)
   end,
 }
