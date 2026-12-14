@@ -135,6 +135,9 @@ vim.pack.add({
         src = "https://github.com/anoopkcn/filemarks.nvim"
     },
     {
+        src = "https://github.com/anoopkcn/lorebin.nvim"
+    },
+    {
         src = "https://github.com/nvim-treesitter/nvim-treesitter",
         name = "treesitter"
     }
@@ -149,7 +152,6 @@ require("mini.diff").setup({
 
 map("n", "<leader>G", "<CMD>Git<CR>", { silent = true, desc = "Open :Git Status" })
 
-vim.opt.runtimepath:prepend(vim.fn.expand("~/develop/lorebin.nvim"))
 if vim.fn.executable("lorebin") == 0 then
     require("lorebin").setup({ lorebin_cmd = vim.fn.expand("~/develop/lorebin/zig-out/bin/lorebin") })
 end
