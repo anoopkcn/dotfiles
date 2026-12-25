@@ -135,7 +135,8 @@ vim.pack.add({
         src = "https://github.com/anoopkcn/filemarks.nvim"
     },
     {
-        src = "https://github.com/anoopkcn/lorebin.nvim"
+        src = "https://github.com/anoopkcn/lorebin.nvim",
+        version = "v0.18.1"
     },
     {
         src = "https://github.com/nvim-treesitter/nvim-treesitter",
@@ -156,13 +157,18 @@ if vim.fn.executable("lorebin") == 0 then
     require("lorebin").setup({ lorebin_cmd = vim.fn.expand("~/develop/lorebin/zig-out/bin/lorebin") })
 end
 
-map("n", "<leader>tn", "<Cmd>Lorebin new<CR>", { desc = "Create a Lorebin task" })
-map("n", "<leader>tt", "<Cmd>Lorebin todo<CR>", { desc = "Convert a TODO to a task" })
-map("n", "<leader>tf", ":Lorebin find ", { desc = "Find a Lorebin record" })
-map("n", "<leader>tr", "<Cmd>Lorebin ref<CR>", { desc = "List record references" })
-map("n", "<leader>ty", "<Cmd>Lorebin yank<CR>", { desc = "Copy the record ID" })
-map("n", "<leader>tl", "<Cmd>Lorebin ls<CR>", { desc = "List open tasks" })
-map("n", "<leader>tg", "<Cmd>Lorebin goto<CR>", { desc = "Open the referenced record" })
+map("n", "<leader>tn", ':Lorebin add ""<Left>', { desc = "Create a Lorebin task" })
+map("n", "<leader>tf", ':Lorebin recall ""<Left>', { desc = "Search Lorebin records" })
+map("n", "<leader>ts", "<Cmd>Lorebin recall --file %<CR>", { desc = "Search records for this file" })
+map("n", "<leader>tg", ":Lorebin edit ", { desc = "Open a Lorebin record by ID or slug" })
+map("n", "<leader>tr", ":Lorebin show  --references<S-Left><Left>", { desc = "List references to a record by ID or slug" })
+map("n", "<leader>tl", "<Cmd>Lorebin list --type task<CR>", { desc = "List open tasks" })
+map("n", "<leader>tw", "<Cmd>Lorebin recall<CR>", { desc = "Recall evidence for this line" })
+map("n", "<leader>ty", function()
+    local id = vim.api.nvim_buf_get_name(0):match("/%.lorebin/records/([^/]+)/RECORD%.md$")
+    if not id then return vim.notify("Open a Lorebin record to copy its ID.", vim.log.levels.WARN) end
+    vim.fn.setreg("+", id)
+end, { desc = "Copy the current record ID" })
 
 -- TREESITTER
 local treesitter = require("nvim-treesitter")
