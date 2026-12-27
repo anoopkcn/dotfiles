@@ -136,7 +136,6 @@ vim.pack.add({
     },
     {
         src = "https://github.com/anoopkcn/lorebin.nvim",
-        version = "v0.22.0"
     },
     {
         src = "https://github.com/nvim-treesitter/nvim-treesitter",

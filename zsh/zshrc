@@ -87,6 +87,13 @@ bindkey '^R' hay-history-widget
 # Aliases
 alias duh="du -h -d 0 [^.]*"
 alias ls="ls --color=auto"
-alias vim="nvim"
+alias vim=nvim
+alias lb=lorebin
+tree() {
+  local level="${1:-2}"
+  shift 2>/dev/null
+  eza --tree --level="$level" "$@"
+}
+
 
 export PATH="$HOME/develop/lorebin/zig-out/bin:$PATH"
