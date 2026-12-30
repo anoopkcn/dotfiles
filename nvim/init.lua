@@ -233,6 +233,12 @@ vim.api.nvim_create_autocmd("LspAttach", {
 -- vim.opt.runtimepath:prepend('/Users/akc/develop/filemarks.nvim')
 
 vim.opt.runtimepath:prepend(vim.fn.expand("~/develop/hay.nvim"))
+local hay = vim.fn.executable("hay") == 1 and "hay" or "~/develop/hay/zig-out/bin/hay"
+if vim.fn.executable(vim.fn.expand(hay)) == 1 then
+    vim.opt.grepprg = hay .. " --hidden --no-ignore"
+    vim.opt.grepformat = "%f:%l:%c:%m"
+end
+
 map("n", "<leader>ff", function() require("hay").find_files() end, { desc = "Find files" })
 map("n", "<leader>fg", function() require("hay").grep() end, { desc = "Fuzzy grep" })
 map("n", "<leader>fw", function()
