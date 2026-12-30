@@ -124,10 +124,6 @@ vim.pack.add({
         name = "fugitive"
     },
     {
-        src = "https://github.com/dmtrKovalenko/fff.nvim",
-        name = "fff.nvim"
-    },
-    {
         src = "https://github.com/neovim/nvim-lspconfig",
         branch = "master"
     },
@@ -195,26 +191,6 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
-vim.g.fff = {
-    prompt = '❯ ',
-    lazy_sync = true,
-    layout = {
-        anchor = 'top',
-        prompt_position = 'top',
-        flex = { size = 130, wrap = 'bottom' },
-    },
-    -- debug = { enabled = true, show_scores = true },
-    debug = { enabled = false, show_scores = false },
-}
-
-vim.keymap.set('n', '<leader>ff', function() require('fff').find_files() end, { desc = 'FFFind files' })
-vim.keymap.set('n', '<leader>fg', function() require('fff').live_grep() end, { desc = 'Live grep' })
-vim.keymap.set('n', '<leader>fw', function() require('fff').live_grep({ query = vim.fn.expand("<cword>") }) end,
-    { desc = 'Live grep word under cursor' })
-vim.keymap.set('n', '<leader>fW', function() require('fff').live_grep({ query = vim.fn.expand("<cWORD>") }) end,
-    { desc = 'Live grep WORD under cursor' })
-
-
 vim.lsp.enable({ "clangd", "lua_ls", "ruff", "ty", "ts_ls" })
 vim.g.lsp_autocomplete = false
 vim.api.nvim_create_user_command("LspAutocomplete", function(opts)
@@ -255,6 +231,16 @@ vim.api.nvim_create_autocmd("LspAttach", {
 
 -- LOCAL PLUGINS
 -- vim.opt.runtimepath:prepend('/Users/akc/develop/filemarks.nvim')
+
+vim.opt.runtimepath:prepend(vim.fn.expand("~/develop/hay.nvim"))
+map("n", "<leader>ff", function() require("hay").find_files() end, { desc = "Find files" })
+map("n", "<leader>fg", function() require("hay").grep() end, { desc = "Fuzzy grep" })
+map("n", "<leader>fw", function()
+    require("hay").grep({ query = vim.fn.expand("<cword>") })
+end, { desc = "Grep word under cursor" })
+map("n", "<leader>fW", function()
+    require("hay").grep({ query = vim.fn.expand("<cWORD>") })
+end, { desc = "Grep WORD under cursor" })
 
 require("filemarks").setup({ dir_open_cmd = "edit %s" }) --  show_help = false
 map("n", "<leader>l", "<CMD>FilemarksToggle<CR>", { silent = true, desc = "List filemarks" })
